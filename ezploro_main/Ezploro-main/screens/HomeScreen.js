@@ -663,14 +663,35 @@ const HomeScreen = React.memo(function HomeScreen({ navigation }) {
 
   const offersAndPromotions = useMemo(() => {
     const list = Array.isArray(realOffers) ? realOffers : (realOffers?.offers || realOffers?.data || [])
-    return list
-      .filter((o) => {
-        const isActive = o.is_active === true || o.is_active === 1 || o.is_active === '1' || String(o.is_active).toLowerCase() === 'true'
-        const isNotInactive = o.status !== 'Inactiva' && o.status !== 'Inactivo' && o.status !== 'inactive' && o.status !== 'Oculto' && o.status !== 'deleted'
-        const isNotDeleted = !o.is_deleted && !o.deleted_at && !o.deletedAt
-        return isActive && isNotInactive && isNotDeleted
-      })
-      .slice(0, 10)
+    const activeOnly = list.filter((o) => {
+      const isActive = o.is_active === true || o.is_active === 1 || o.is_active === '1' || String(o.is_active).toLowerCase() === 'true'
+      const isNotInactive = o.status !== 'Inactiva' && o.status !== 'Inactivo' && o.status !== 'inactive' && o.status !== 'Oculto' && o.status !== 'deleted'
+      const isNotDeleted = !o.is_deleted && !o.deleted_at && !o.deletedAt
+      return isActive && isNotInactive && isNotDeleted
+    })
+
+    const seenIds = new Set()
+    const seenTitles = new Set()
+    const seenPromoCodes = new Set()
+    const unique = []
+
+    for (const item of activeOnly) {
+      if (!item) continue
+      const id = String(item.id || item.offer_id || item._id || '').trim()
+      const title = String(item.title || item.name || '').trim().toLowerCase().replace(/\s+/g, ' ')
+      const promoCode = String(item.promo_code || item.promoCode || '').trim().toUpperCase()
+
+      if (id && seenIds.has(id)) continue
+      if (promoCode && seenPromoCodes.has(promoCode)) continue
+      if (title && seenTitles.has(title)) continue
+
+      if (id) seenIds.add(id)
+      if (promoCode) seenPromoCodes.add(promoCode)
+      if (title) seenTitles.add(title)
+      unique.push(item)
+    }
+
+    return unique.slice(0, 10)
   }, [realOffers])
 
   const onRefresh = useCallback(async () => {

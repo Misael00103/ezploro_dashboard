@@ -38,7 +38,8 @@ import {
   updateOffer,
   deleteOffer,
   toggleOfferStatus,
-  getOfferRedemptions
+  getOfferRedemptions,
+  deduplicateOffers
 } from '../services/offerService';
 import {
   searchPlaces as searchPlacesAPI,
@@ -109,19 +110,8 @@ const PromotionsManager = () => {
         getOfferRedemptions()
       ]);
       
-      // Filtrar cualquier duplicado existente por título o ID
-      const uniqueOffers = [];
-      (offersList || []).forEach(item => {
-        const itemTitle = (item.title || item.name || '').trim().toLowerCase();
-        const itemId = item.offer_id || item.id;
-        const exists = uniqueOffers.some(u => 
-          ((u.offer_id || u.id) && itemId && (u.offer_id || u.id) === itemId) || 
-          (itemTitle && (u.title || u.name || '').trim().toLowerCase() === itemTitle)
-        );
-        if (!exists) {
-          uniqueOffers.push(item);
-        }
-      });
+      // Filtrar cualquier duplicado existente por título, código o ID
+      const uniqueOffers = deduplicateOffers(offersList || []);
 
       setOffers(uniqueOffers);
       setRedemptions(redemptionsList || []);

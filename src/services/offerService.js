@@ -17,6 +17,49 @@ import {
 } from './config';
 
 /**
+ * Elimina ofertas duplicadas basándose en ID único, código promocional y título normalizado
+ * @param {Array} offers - Lista de ofertas a deduplicar
+ * @returns {Array} Lista deduplicada
+ */
+export const deduplicateOffers = (offers) => {
+  if (!Array.isArray(offers)) return [];
+  const seenIds = new Set();
+  const seenTitles = new Set();
+  const seenPromoCodes = new Set();
+  const unique = [];
+
+  for (const offer of offers) {
+    if (!offer || typeof offer !== 'object') continue;
+
+    const id = String(offer.offer_id || offer.id || offer._id || '').trim();
+    const title = String(offer.title || offer.name || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    const promoCode = String(offer.promo_code || offer.promoCode || '').trim().toUpperCase();
+
+    // 1. Si tiene ID y ya fue visto
+    if (id && seenIds.has(id)) {
+      continue;
+    }
+
+    // 2. Si tiene código promocional y ya fue visto
+    if (promoCode && seenPromoCodes.has(promoCode)) {
+      continue;
+    }
+
+    // 3. Si tiene título y ya fue visto una oferta con el mismo título normalizado
+    if (title && seenTitles.has(title)) {
+      continue;
+    }
+
+    if (id) seenIds.add(id);
+    if (promoCode) seenPromoCodes.add(promoCode);
+    if (title) seenTitles.add(title);
+    unique.push(offer);
+  }
+
+  return unique;
+};
+
+/**
  * Verificar si el endpoint de ofertas está disponible
  * @returns {Promise<boolean>} true si el endpoint está disponible
  */
@@ -208,7 +251,7 @@ export const getOffers = async (filters = {}) => {
       console.warn('⚠️ Error filtrando ezploro_deleted_offers:', e);
     }
 
-    return resultOffers;
+    return deduplicateOffers(resultOffers);
   } catch (error) {
     console.warn('⚠️ Error en getOffers backend:', error);
     try {
@@ -216,7 +259,8 @@ export const getOffers = async (filters = {}) => {
       const localOffers = localOffersStr ? JSON.parse(localOffersStr) : [];
       const deletedStr = localStorage.getItem('ezploro_deleted_offers');
       const deletedIds = new Set(deletedStr ? JSON.parse(deletedStr).map(id => String(id).trim()) : []);
-      return localOffers.filter(o => !deletedIds.has(String(o.offer_id || o.id || o._id || '').trim()));
+      const remaining = localOffers.filter(o => !deletedIds.has(String(o.offer_id || o.id || o._id || '').trim()));
+      return deduplicateOffers(remaining);
     } catch (e) {
       return [];
     }
@@ -296,7 +340,7 @@ export const getActiveOffers = async (filters = {}) => {
       console.warn('⚠️ Error filtrando ezploro_deleted_offers en getActiveOffers:', e);
     }
 
-    return activeOffers;
+    return deduplicateOffers(activeOffers);
   } catch (error) {
     console.error('Error en getActiveOffers:', error);
     throw error;
@@ -601,7 +645,7 @@ export const createOffer = async (offerData, imageFile = null) => {
   try {
     const localOffersStr = localStorage.getItem('ezploro_offers_config');
     let localOffers = localOffersStr ? JSON.parse(localOffersStr) : [];
-    localOffers.unshift(created);
+    localOffers = deduplicateOffers([created, ...localOffers]);
     localStorage.setItem('ezploro_offers_config', JSON.stringify(localOffers));
   } catch (e) {
     console.warn('⚠️ Error guardando en local storage:', e);
@@ -814,6 +858,7 @@ export const updateOffer = async (offerId, offerData, imageFile = null) => {
     } else {
       localOffers.unshift(updated);
     }
+    localOffers = deduplicateOffers(localOffers);
     localStorage.setItem('ezploro_offers_config', JSON.stringify(localOffers));
   } catch (e) {
     console.warn('⚠️ Error guardando en local storage:', e);
@@ -952,6 +997,7 @@ export const toggleOfferStatus = async (offerId, isActive) => {
   }
 
   try {
+    localOffers = deduplicateOffers(localOffers);
     localStorage.setItem('ezploro_offers_config', JSON.stringify(localOffers));
   } catch (e) {
     console.warn('⚠️ Error guardando en local storage:', e);

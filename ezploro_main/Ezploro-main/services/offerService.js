@@ -1,6 +1,46 @@
 import { BASE_URL, API_URL_OFFERS, API_URL_OFFERS_ACTIVE, API_URL_OFFERS_BY_ID, API_URL_OFFERS_VALIDATE_PROMO, API_URL_OFFERS_USE_PROMO } from '../config';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
+const deduplicateOffersList = (list) => {
+  if (!Array.isArray(list)) return list;
+  const seenIds = new Set();
+  const seenTitles = new Set();
+  const seenPromoCodes = new Set();
+  const unique = [];
+
+  for (const item of list) {
+    if (!item || typeof item !== 'object') continue;
+    const id = String(item.id || item.offer_id || item._id || '').trim();
+    const title = String(item.title || item.name || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    const promoCode = String(item.promo_code || item.promoCode || '').trim().toUpperCase();
+
+    if (id && seenIds.has(id)) continue;
+    if (promoCode && seenPromoCodes.has(promoCode)) continue;
+    if (title && seenTitles.has(title)) continue;
+
+    if (id) seenIds.add(id);
+    if (promoCode) seenPromoCodes.add(promoCode);
+    if (title) seenTitles.add(title);
+    unique.push(item);
+  }
+
+  return unique;
+};
+
+const normalizeResponse = (data) => {
+  if (!data) return [];
+  if (Array.isArray(data)) {
+    return deduplicateOffersList(data);
+  }
+  if (data && Array.isArray(data.offers)) {
+    return { ...data, offers: deduplicateOffersList(data.offers) };
+  }
+  if (data && Array.isArray(data.data)) {
+    return { ...data, data: deduplicateOffersList(data.data) };
+  }
+  return data;
+};
+
 const offerService = {
   // Helper para obtener headers con token
   async getHeaders() {
@@ -35,7 +75,7 @@ const offerService = {
       }
       
       const data = await response.json();
-      return data;
+      return normalizeResponse(data);
     } catch (error) {
       console.error('Error fetching offers:', error);
       throw error;
@@ -67,7 +107,7 @@ const offerService = {
       }
       
       const data = await response.json();
-      return data;
+      return normalizeResponse(data);
     } catch (error) {
       console.error('Error fetching active offers:', error);
       throw error;
