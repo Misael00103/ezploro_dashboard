@@ -403,8 +403,11 @@ const HomeScreen = React.memo(function HomeScreen({ navigation }) {
   const loadOffers = async () => {
     try {
       setOffersLoading(true)
-      const offers = await offerService.getOffers()
-      setRealOffers(Array.isArray(offers) ? offers : [])
+      const res = typeof offerService.getActiveOffers === 'function'
+        ? await offerService.getActiveOffers().catch(() => offerService.getOffers())
+        : await offerService.getOffers()
+      const rawList = Array.isArray(res) ? res : (res?.offers || res?.data || [])
+      setRealOffers(rawList)
     } catch (error) {
       console.error("Error loading offers:", error)
       setRealOffers([])
@@ -659,7 +662,15 @@ const HomeScreen = React.memo(function HomeScreen({ navigation }) {
   }, [popularEvents])
 
   const offersAndPromotions = useMemo(() => {
-    return Array.isArray(realOffers) ? realOffers.slice(0, 10) : []
+    const list = Array.isArray(realOffers) ? realOffers : (realOffers?.offers || realOffers?.data || [])
+    return list
+      .filter((o) => {
+        const isActive = o.is_active === true || o.is_active === 1 || o.is_active === '1' || String(o.is_active).toLowerCase() === 'true'
+        const isNotInactive = o.status !== 'Inactiva' && o.status !== 'Inactivo' && o.status !== 'inactive' && o.status !== 'Oculto' && o.status !== 'deleted'
+        const isNotDeleted = !o.is_deleted && !o.deleted_at && !o.deletedAt
+        return isActive && isNotInactive && isNotDeleted
+      })
+      .slice(0, 10)
   }, [realOffers])
 
   const onRefresh = useCallback(async () => {

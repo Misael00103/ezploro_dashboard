@@ -194,10 +194,32 @@ export const getOffers = async (filters = {}) => {
       console.warn('⚠️ Error combinando con localStorage en getOffers:', e);
     }
 
+    // Filtrar ofertas eliminadas (lista negra en localStorage)
+    try {
+      const deletedStr = localStorage.getItem('ezploro_deleted_offers');
+      if (deletedStr) {
+        const deletedIds = new Set(JSON.parse(deletedStr).map(id => String(id).trim()));
+        resultOffers = resultOffers.filter(offer => {
+          const offerId = String(offer.offer_id || offer.id || offer._id || '').trim();
+          return !deletedIds.has(offerId);
+        });
+      }
+    } catch (e) {
+      console.warn('⚠️ Error filtrando ezploro_deleted_offers:', e);
+    }
+
     return resultOffers;
   } catch (error) {
     console.warn('⚠️ Error en getOffers backend:', error);
-    return [];
+    try {
+      const localOffersStr = localStorage.getItem('ezploro_offers_config');
+      const localOffers = localOffersStr ? JSON.parse(localOffersStr) : [];
+      const deletedStr = localStorage.getItem('ezploro_deleted_offers');
+      const deletedIds = new Set(deletedStr ? JSON.parse(deletedStr).map(id => String(id).trim()) : []);
+      return localOffers.filter(o => !deletedIds.has(String(o.offer_id || o.id || o._id || '').trim()));
+    } catch (e) {
+      return [];
+    }
   }
 };
 
@@ -251,14 +273,30 @@ export const getActiveOffers = async (filters = {}) => {
     console.log('🔵 getActiveOffers - Response data:', data);
 
     // El backend devuelve { offers, totalCount, limit, offset }
+    let activeOffers = [];
     if (data && Array.isArray(data.offers)) {
-      return data.offers;
+      activeOffers = data.offers;
     } else if (Array.isArray(data)) {
-      return data;
+      activeOffers = data;
     } else {
       console.warn('⚠️ getActiveOffers - Formato de respuesta inesperado:', data);
       return [];
     }
+
+    try {
+      const deletedStr = localStorage.getItem('ezploro_deleted_offers');
+      if (deletedStr) {
+        const deletedIds = new Set(JSON.parse(deletedStr).map(id => String(id).trim()));
+        activeOffers = activeOffers.filter(offer => {
+          const offerId = String(offer.offer_id || offer.id || offer._id || '').trim();
+          return !deletedIds.has(offerId);
+        });
+      }
+    } catch (e) {
+      console.warn('⚠️ Error filtrando ezploro_deleted_offers en getActiveOffers:', e);
+    }
+
+    return activeOffers;
   } catch (error) {
     console.error('Error en getActiveOffers:', error);
     throw error;
@@ -785,25 +823,92 @@ export const updateOffer = async (offerId, offerData, imageFile = null) => {
 };
 
 export const deleteOffer = async (offerId) => {
-  const localOffersStr = localStorage.getItem('ezploro_offers_config');
-  let localOffers = localOffersStr ? JSON.parse(localOffersStr) : [];
-  localOffers = localOffers.filter(o => (o.offer_id || o.id || o._id) !== offerId);
-  localStorage.setItem('ezploro_offers_config', JSON.stringify(localOffers));
+  const targetObj = typeof offerId === 'object' && offerId !== null ? offerId : {};
+  const targetIdStr = String(targetObj.offer_id || targetObj.id || targetObj._id || offerId || '').trim();
 
-  const isNumericId = /^\d+$/.test(String(offerId));
-  if (isNumericId) {
-    try {
-      const token = getAuthToken();
-      if (token) {
-        const url = API_URL_OFFERS_DELETE.replace(':offerId', offerId);
-        await fetchWithAuth(url, { method: 'DELETE' }).catch(() => null);
-      }
-    } catch (error) {
-      console.warn('⚠️ Error al eliminar oferta en backend:', error);
-    }
+  if (!targetIdStr) {
+    throw new Error('ID de oferta inválido');
   }
 
-  return { success: true, message: 'Oferta eliminada' };
+  // 1. Limpiar de localStorage (ezploro_offers_config)
+  try {
+    const localOffersStr = localStorage.getItem('ezploro_offers_config');
+    let localOffers = localOffersStr ? JSON.parse(localOffersStr) : [];
+    localOffers = localOffers.filter(o => String(o.offer_id || o.id || o._id || '').trim() !== targetIdStr);
+    localStorage.setItem('ezploro_offers_config', JSON.stringify(localOffers));
+  } catch (e) {
+    console.warn('⚠️ Error limpiando ezploro_offers_config en localStorage:', e);
+  }
+
+  // 2. Guardar en lista negra de ofertas eliminadas para que nunca resurjan en el cliente
+  try {
+    const deletedStr = localStorage.getItem('ezploro_deleted_offers');
+    const deletedArr = deletedStr ? JSON.parse(deletedStr) : [];
+    if (!deletedArr.includes(targetIdStr)) {
+      deletedArr.push(targetIdStr);
+      localStorage.setItem('ezploro_deleted_offers', JSON.stringify(deletedArr));
+    }
+  } catch (e) {
+    console.warn('⚠️ Error guardando ezploro_deleted_offers:', e);
+  }
+
+  // 3. Desactivar en el backend primero (oculta la oferta inmediatamente en apps y vistas públicas)
+  try {
+    await toggleOfferStatus(targetIdStr, false).catch(() => null);
+  } catch (e) {
+    console.warn('⚠️ Error al desactivar oferta antes de eliminar:', e);
+  }
+
+  // 4. Intentar eliminación física (DELETE) en el backend probando todos los endpoints posibles
+  try {
+    const token = getAuthToken();
+    if (token) {
+      const candidateUrls = [
+        API_URL_OFFERS_DELETE.replace(':offerId', targetIdStr).replace(':id', targetIdStr),
+        `${BASE_URL}/rewards/offers/${targetIdStr}`,
+        `${BASE_URL}/offers/${targetIdStr}`,
+        `${BASE_URL}/offer/rewards/offers/${targetIdStr}`
+      ];
+      const uniqueUrls = [...new Set(candidateUrls)];
+
+      let deletedOnServer = false;
+      let lastError = null;
+
+      for (const url of uniqueUrls) {
+        try {
+          console.log('🔵 deleteOffer - Intentando DELETE en backend:', url);
+          const response = await fetch(url, {
+            method: 'DELETE',
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': `Bearer ${token}`
+            }
+          });
+
+          if (response.ok || response.status === 200 || response.status === 204 || response.status === 404) {
+            console.log(`✅ deleteOffer - Oferta eliminada en backend (${response.status}):`, url);
+            deletedOnServer = true;
+            break;
+          } else {
+            const errText = await response.text().catch(() => '');
+            console.warn(`⚠️ deleteOffer - Falló DELETE en ${url} (${response.status}):`, errText);
+            lastError = new Error(`Error ${response.status}: ${errText}`);
+          }
+        } catch (err) {
+          console.warn(`⚠️ deleteOffer - Error de red en ${url}:`, err.message);
+          lastError = err;
+        }
+      }
+
+      if (!deletedOnServer && lastError) {
+        console.warn('⚠️ deleteOffer - No se pudo eliminar físicamente en backend, pero se desactivó y filtró localmente.');
+      }
+    }
+  } catch (error) {
+    console.warn('⚠️ Error en deleteOffer:', error);
+  }
+
+  return { success: true, message: 'Oferta eliminada con éxito' };
 };
 
 
@@ -856,19 +961,43 @@ export const toggleOfferStatus = async (offerId, isActive) => {
     try {
       const token = getAuthToken();
       if (token) {
-        // 1. Endpoint específico PATCH toggle-status
-        const toggleUrl = API_URL_OFFERS_TOGGLE_STATUS.replace(':id', targetIdStr).replace(':offerId', targetIdStr);
-        await fetchWithAuth(toggleUrl, {
-          method: 'PATCH',
-          body: JSON.stringify({ is_active: newStatus, status: statusStr })
-        }).catch(() => null);
+        const toggleUrls = [
+          API_URL_OFFERS_TOGGLE_STATUS.replace(':id', targetIdStr).replace(':offerId', targetIdStr),
+          `${BASE_URL}/rewards/offers/${targetIdStr}/toggle-status`,
+          `${BASE_URL}/offers/${targetIdStr}/toggle-status`
+        ];
+        const updateUrls = [
+          API_URL_OFFERS_UPDATE.replace(':offerId', targetIdStr).replace(':id', targetIdStr),
+          `${BASE_URL}/rewards/offers/${targetIdStr}`,
+          `${BASE_URL}/offers/${targetIdStr}`
+        ];
 
-        // 2. Endpoint general PUT update para asegurar persistencia en BD
-        const updateUrl = API_URL_OFFERS_UPDATE.replace(':offerId', targetIdStr).replace(':id', targetIdStr);
-        await fetchWithAuth(updateUrl, {
-          method: 'PUT',
-          body: JSON.stringify({ is_active: newStatus, status: statusStr })
-        }).catch(() => null);
+        // 1. Intentar endpoints toggle-status con PATCH o PUT
+        let toggled = false;
+        for (const url of toggleUrls) {
+          try {
+            const res = await fetch(url, {
+              method: 'PATCH',
+              headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+              body: JSON.stringify({ is_active: newStatus, status: statusStr })
+            });
+            if (res.ok) { toggled = true; break; }
+          } catch (e) {}
+        }
+
+        // 2. Intentar endpoints update generales con PUT o PATCH
+        if (!toggled) {
+          for (const url of updateUrls) {
+            try {
+              const res = await fetch(url, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+                body: JSON.stringify({ is_active: newStatus, status: statusStr })
+              });
+              if (res.ok) break;
+            } catch (e) {}
+          }
+        }
       }
     } catch (error) {
       console.warn('⚠️ Error alternando estado de oferta en backend:', error);

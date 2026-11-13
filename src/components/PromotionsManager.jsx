@@ -552,12 +552,14 @@ const PromotionsManager = () => {
   const handleDelete = async (id) => {
     if (window.confirm('¿Estás seguro de eliminar esta promoción?')) {
       try {
+        setOffers(prev => prev.filter(o => String(o.offer_id || o.id || o._id || '').trim() !== String(id).trim()));
         await deleteOffer(id);
         toast.success('Promoción eliminada');
-        loadData();
+        await loadData();
       } catch (error) {
         console.error('Error al eliminar promoción:', error);
         toast.error('No se pudo eliminar la promoción');
+        await loadData();
       }
     }
   };

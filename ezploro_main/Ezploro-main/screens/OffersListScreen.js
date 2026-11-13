@@ -7,7 +7,13 @@ import { normalizeImageUrl } from '../utils/image';
 export default function OffersListScreen({ route, navigation }) {
   const { offers, title } = route.params;
   const { t } = useTranslation();
-  const parsedOffers = Array.isArray(offers) ? offers : [];
+  const rawOffers = Array.isArray(offers) ? offers : (offers?.offers || offers?.data || []);
+  const parsedOffers = rawOffers.filter((o) => {
+    const isActive = o.is_active === true || o.is_active === 1 || o.is_active === '1' || String(o.is_active).toLowerCase() === 'true';
+    const isNotInactive = o.status !== 'Inactiva' && o.status !== 'Inactivo' && o.status !== 'inactive' && o.status !== 'Oculto' && o.status !== 'deleted';
+    const isNotDeleted = !o.is_deleted && !o.deleted_at && !o.deletedAt;
+    return isActive && isNotInactive && isNotDeleted;
+  });
 
   const renderOfferCard = ({ item }) => (
     <TouchableOpacity

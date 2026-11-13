@@ -1,4 +1,4 @@
-import { API_URL_OFFERS, API_URL_OFFERS_ACTIVE, API_URL_OFFERS_BY_ID, API_URL_OFFERS_VALIDATE_PROMO, API_URL_OFFERS_USE_PROMO } from '../config';
+import { BASE_URL, API_URL_OFFERS, API_URL_OFFERS_ACTIVE, API_URL_OFFERS_BY_ID, API_URL_OFFERS_VALIDATE_PROMO, API_URL_OFFERS_USE_PROMO } from '../config';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const offerService = {
@@ -14,13 +14,21 @@ const offerService = {
   async getOffers(params = {}) {
     try {
       const queryString = new URLSearchParams(params).toString();
-      const url = queryString ? `${API_URL_OFFERS}?${queryString}` : API_URL_OFFERS;
+      const primaryUrl = queryString ? `${API_URL_OFFERS}?${queryString}` : API_URL_OFFERS;
       const headers = await this.getHeaders();
       
-      const response = await fetch(url, {
+      let response = await fetch(primaryUrl, {
         method: 'GET',
         headers,
       });
+
+      if (!response.ok && response.status === 404) {
+        const fallbackUrl = queryString ? `${BASE_URL}/offer/rewards/offers?${queryString}` : `${BASE_URL}/offer/rewards/offers`;
+        response = await fetch(fallbackUrl, {
+          method: 'GET',
+          headers,
+        });
+      }
       
       if (!response.ok) {
         throw new Error(`HTTP error! status: ${response.status}`);
@@ -38,13 +46,21 @@ const offerService = {
   async getActiveOffers(params = {}) {
     try {
       const queryString = new URLSearchParams(params).toString();
-      const url = queryString ? `${API_URL_OFFERS_ACTIVE}?${queryString}` : API_URL_OFFERS_ACTIVE;
+      const primaryUrl = queryString ? `${API_URL_OFFERS_ACTIVE}?${queryString}` : API_URL_OFFERS_ACTIVE;
       const headers = await this.getHeaders();
       
-      const response = await fetch(url, {
+      let response = await fetch(primaryUrl, {
         method: 'GET',
         headers,
       });
+
+      if (!response.ok && response.status === 404) {
+        const fallbackUrl = queryString ? `${BASE_URL}/offer/rewards/offers?${queryString}` : `${BASE_URL}/offer/rewards/offers`;
+        response = await fetch(fallbackUrl, {
+          method: 'GET',
+          headers,
+        });
+      }
       
       if (!response.ok) {
         throw new Error(`HTTP error! status: ${response.status}`);
