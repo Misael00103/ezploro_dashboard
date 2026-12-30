@@ -11,6 +11,7 @@ import * as Location from "expo-location"
 import AsyncStorage from "@react-native-async-storage/async-storage"
 import offerService from "../services/offerService"
 import { useLocationContext } from "../context/LocationContext"
+
 import LocationSelector from "../components/LocationSelector"
 import SearchBarComponent from "../components/SearchBarComponent"
 import FiltersBar from "../components/FiltersBar"
